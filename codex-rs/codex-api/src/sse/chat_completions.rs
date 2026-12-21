@@ -469,7 +469,7 @@ async fn emit_chat_completion_items(
             cyber_access_program: None,
             engine_timing: None,
             token_usage: usage,
-            end_turn: Some(tool_calls.is_empty()),
+            end_turn: Some(true),
             usage_metadata: None,
             reasoning_removals: None,
         }))
