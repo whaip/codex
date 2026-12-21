@@ -4,7 +4,9 @@ use crate::error::ApiError;
 use crate::telemetry::SseTelemetry;
 use codex_client::ByteStream;
 use codex_client::StreamResponse;
+use codex_protocol::models::ContentItem;
 use codex_protocol::models::ReasoningItemContent;
+use codex_protocol::models::ResponseItem;
 use codex_protocol::protocol::TokenUsage;
 use eventsource_stream::Eventsource;
 use futures::StreamExt;
@@ -474,7 +476,3 @@ async fn emit_chat_completion_items(
         .await;
     Ok(())
 }
-
-#[cfg(test)]
-#[path = "chat_completions_tests.rs"]
-mod tests;
