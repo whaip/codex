@@ -29,6 +29,9 @@ jobs:
     timeout-minutes: 120
     env:
       RUST_MIN_STACK: 8388608
+      CARGO_BUILD_JOBS: 2
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_RELEASE_DEBUG: 0
     defaults:
       run:
         working-directory: codex-rs
