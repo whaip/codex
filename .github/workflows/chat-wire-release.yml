@@ -1,12 +1,17 @@
 name: chat-wire-release
 
 on:
-  push:
+  workflow_run:
+    workflows:
+      - chat-wire-ci
+    types:
+      - completed
     branches:
       - feature/chat-completions
 
 permissions:
   contents: write
+  actions: read
 
 concurrency:
   group: chat-wire-release
@@ -14,7 +19,9 @@ concurrency:
 
 jobs:
   build:
-    if: startsWith(github.event.head_commit.message, 'release:')
+    if: >-
+      ${{ github.event.workflow_run.conclusion == 'success' &&
+          startsWith(github.event.workflow_run.head_commit.message, 'release:') }}
     name: Build ${{ matrix.label }}
     strategy:
       fail-fast: false
@@ -32,9 +39,10 @@ jobs:
       run:
         working-directory: codex-rs
     steps:
-      - name: Checkout
+      - name: Checkout validated commit
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
+          ref: ${{ github.event.workflow_run.head_sha }}
           persist-credentials: false
 
       - name: Prepare build environment
@@ -42,6 +50,8 @@ jobs:
 
       - name: Install pinned Rust toolchain
         uses: dtolnay/rust-toolchain@d124f86f28ff42855784ff3319f48ac182c248f8
+        with:
+          toolchain: 1.99.1
 
       - name: Build Codex CLI
         run: cargo build --locked --release -p codex-cli --bin codex
@@ -65,7 +75,7 @@ jobs:
           Copy-Item (Join-Path $env:CARGO_TARGET_DIR "release/codex.exe") (Join-Path $package "codex.exe")
           Compress-Archive -Path $package -DestinationPath (Join-Path $env:RUNNER_TEMP "codex-windows-x86_64.zip") -Force
 
-      - name: Upload package
+      - name: Upload platform package
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: package-${{ matrix.suffix }}
@@ -74,7 +84,9 @@ jobs:
           retention-days: 7
 
   publish:
-    if: startsWith(github.event.head_commit.message, 'release:')
+    if: >-
+      ${{ github.event.workflow_run.conclusion == 'success' &&
+          startsWith(github.event.workflow_run.head_commit.message, 'release:') }}
     needs: build
     name: Publish GitHub preview release
     runs-on: ubuntu-24.04
@@ -96,7 +108,7 @@ jobs:
         uses: softprops/action-gh-release@da05d552573ad5aba039eaac05058a918a7bf631
         with:
           tag_name: codex-chat-wire-preview-v0.1.0
-          target_commitish: ${{ github.sha }}
+          target_commitish: ${{ github.event.workflow_run.head_sha }}
           name: Codex Chat Wire Preview v0.1.0
           prerelease: true
           draft: false
@@ -117,7 +129,7 @@ jobs:
             ### Important
             This is a preview, not a stable release. Image/audio input parity, Responses-only hosted tools, and complete cancellation semantics are not included yet. Validate against your provider before production use.
 
-            Built from commit `${{ github.sha }}`.
+            Built from commit `${{ github.event.workflow_run.head_sha }}`.
           files: |
             dist/codex-linux-x86_64.tar.gz
             dist/codex-windows-x86_64.zip

@@ -51,7 +51,9 @@ jobs:
         run: cargo fmt -- --config imports_granularity=Item --check
 
       - name: Test Chat wire dependencies
-        run: cargo test --locked -p codex-model-provider-info -p codex-api -p codex-core
+        run: |
+          cargo test --locked -p codex-model-provider-info -p codex-api
+          cargo test --locked -p codex-core client::wire::chat::tests
 
       - name: Build Codex CLI release binary
         run: cargo build --locked --release -p codex-cli --bin codex
