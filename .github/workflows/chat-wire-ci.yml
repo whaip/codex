@@ -55,5 +55,5 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: codex-linux-x86_64
-          path: codex-rs/target/release/codex
+          path: ${{ env.CARGO_TARGET_DIR }}/release/codex
           if-no-files-found: error
