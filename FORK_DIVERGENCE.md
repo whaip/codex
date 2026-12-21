@@ -34,8 +34,10 @@ under `codex-rs/codex-api/src/endpoint/chat_completions.rs` and
 - `codex-rs/core/src/client/wire/chat.rs`
 - `codex-rs/core/src/client/wire/mod.rs`
 - `codex-rs/core/src/client/wire/reasoning_effort.rs`
+- `codex-rs/core/src/client/wire/chat_tests.rs`
 - `codex-rs/codex-api/src/endpoint/chat_completions.rs`
 - `codex-rs/codex-api/src/sse/chat_completions.rs`
+- `codex-rs/codex-api/src/sse/chat_completions_tests.rs`
 
 ## Upstream files with narrow changes
 
