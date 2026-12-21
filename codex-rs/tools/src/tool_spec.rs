@@ -3,6 +3,7 @@ use crate::JsonSchema;
 use crate::LoadableToolSpec;
 use crate::ResponsesApiNamespace;
 use crate::ResponsesApiTool;
+use crate::ResponsesApiNamespaceTool;
 use crate::default_namespace_description;
 use codex_protocol::DEFAULT_FUNCTION_NAMESPACE;
 use codex_protocol::config_types::WebSearchContextSize;
@@ -13,6 +14,8 @@ use serde::Serialize;
 use serde_json::Value;
 use serde_json::value::RawValue;
 use std::sync::Arc;
+use tracing::debug;
+use tracing::warn;
 
 /// When serialized as JSON, this produces a valid "Tool" in the OpenAI
 /// Responses API.
@@ -136,6 +139,37 @@ pub fn create_tools_json_for_responses_lite<'a>(
     }
 
     Ok(tools_json)
+}
+
+/// Convert Codex tool specifications to the OpenAI Chat Completions function-tool schema.
+pub fn create_tools_json_for_chat_completions(
+    tools: &[ToolSpec],
+) -> Result<Vec<Value>, serde_json::Error> {
+    let mut output = Vec::new();
+    for tool in tools {
+        match tool {
+            ToolSpec::Function(function) => output.push(chat_function_tool(&function.name, function)),
+            ToolSpec::Namespace(namespace) => {
+                let qualified = namespace.name != DEFAULT_FUNCTION_NAMESPACE;
+                for nested in &namespace.tools {
+                    match nested {
+                        ResponsesApiNamespaceTool::Function(function) => {
+                            let name = if qualified { format!("{}__{}", namespace.name, function.name) } else { function.name.clone() };
+                            output.push(chat_function_tool(&name, function));
+                        }
+                        ResponsesApiNamespaceTool::Custom(freeform) => warn!("Chat Completions cannot expose freeform tool '{}'; omitting it", freeform.name),
+                    }
+                }
+            }
+            ToolSpec::Freeform(freeform) => warn!("Chat Completions cannot expose freeform tool '{}'; omitting it", freeform.name),
+            ToolSpec::ToolSearch { .. } | ToolSpec::WebSearch { .. } => debug!("Responses-only tool omitted from Chat Completions tool list"),
+        }
+    }
+    Ok(output)
+}
+
+fn chat_function_tool(name: &str, function: &ResponsesApiTool) -> Value {
+    serde_json::json!({"type":"function","function":{"name":name,"description":function.description,"parameters":function.parameters,"strict":function.strict}})
 }
 
 /// Returns raw JSON that can be embedded directly in a Responses API request.
