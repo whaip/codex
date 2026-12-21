@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: chat-wire-release
+  group: chat-wire-release-windows
   cancel-in-progress: false
 
 jobs:
