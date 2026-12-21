@@ -482,3 +482,7 @@ async fn emit_chat_completion_items(
         .await;
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "chat_completions_tests.rs"]
+mod tests;
