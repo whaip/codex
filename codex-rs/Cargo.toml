@@ -693,6 +693,15 @@ strip = false
 # Balance parallel release code generation against binary size.
 codegen-units = 4
 
+# Fast Windows development builds. Release retains its performance settings.
+[profile.preview]
+inherits = "release"
+opt-level = 1
+lto = "off"
+incremental = true
+debug = 0
+codegen-units = 16
+
 [profile.profiling]
 inherits = "release"
 debug = "full"
