@@ -263,7 +263,7 @@ async fn process_chat_sse(
 
         if !created_emitted {
             let _ = tx_event
-                .send(Ok(ResponseEvent::Created { response_id: None }))
+                .send(Ok(ResponseEvent::Created { response_id: None, cyber_access_program: None }))
                 .await;
             created_emitted = true;
         }
@@ -559,7 +559,9 @@ async fn emit_chat_completion_items(
 
     let _ = tx_event
         .send(Ok(ResponseEvent::Completed {
+            interrupted: false,
             response_id,
+            cyber_access_program: None,
             engine_timing: None,
             token_usage: usage,
             end_turn: Some(true),
