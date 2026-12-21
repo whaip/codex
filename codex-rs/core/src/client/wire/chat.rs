@@ -399,7 +399,11 @@ pub(crate) fn build_chat_messages(
             _ => {}
         }
     }
-    flush_tool_calls!();
+    // Do not replay orphaned tool calls: strict Chat Completions servers
+    // require every assistant tool call to be followed by its tool result.
+    if !pending_tool_calls.is_empty() {
+        messages.append(&mut deferred_messages);
+    }
 
     messages
 }

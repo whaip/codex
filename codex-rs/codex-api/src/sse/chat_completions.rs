@@ -177,7 +177,10 @@ async fn process_chat_sse(
 
     loop {
         let start = Instant::now();
-        let response = timeout(idle_timeout, stream.next()).await;
+        let response = tokio::select! {
+            _ = tx_event.closed() => return,
+            response = timeout(idle_timeout, stream.next()) => response,
+        };
         if let Some(t) = telemetry.as_ref() {
             t.on_sse_poll(&response, start.elapsed());
         }
@@ -472,7 +475,7 @@ async fn emit_chat_completion_items(
             cyber_access_program: None,
             engine_timing: None,
             token_usage: usage,
-            end_turn: Some(true),
+            end_turn: Some(tool_calls.is_empty()),
             usage_metadata: None,
             reasoning_removals: None,
         }))

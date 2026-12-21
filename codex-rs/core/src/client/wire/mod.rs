@@ -20,5 +20,5 @@ pub(crate) fn content_items_to_text(content: &[ContentItem]) -> Option<String> {
         }
     }
 
-    (!parts.is_empty()).then(|| parts.join("\\n"))
+    (!parts.is_empty()).then(|| parts.join("\n"))
 }
