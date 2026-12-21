@@ -58,9 +58,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-24.04
-            label: Linux x86_64
-            suffix: linux-x86_64
           - os: windows-2025
             label: Windows x86_64
             suffix: windows-x86_64
@@ -86,16 +83,6 @@ jobs:
 
       - name: Build Codex CLI
         run: cargo build --locked --release -p codex-cli --bin codex
-
-      - name: Package Linux binary
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          set -euo pipefail
-          package="$RUNNER_TEMP/codex-linux-x86_64"
-          mkdir -p "$package"
-          install -m 0755 "$CARGO_TARGET_DIR/release/codex" "$package/codex"
-          tar -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/codex-linux-x86_64.tar.gz" codex-linux-x86_64
 
       - name: Package Windows binary
         if: runner.os == 'Windows'
@@ -144,12 +131,11 @@ jobs:
           make_latest: false
           fail_on_unmatched_files: true
           body: |
-            ## Codex Chat Completions Preview 0.1.0
+            ## Codex Chat Completions Windows Preview 0.1.0
 
             This is a preview build of the fork's native Chat Completions wire adapter.
 
             ### Included binaries
-            - Linux x86_64
             - Windows x86_64
 
             ### Configure
@@ -160,6 +146,5 @@ jobs:
 
             Built from commit `${{ github.sha }}`.
           files: |
-            dist/codex-linux-x86_64.tar.gz
             dist/codex-windows-x86_64.zip
             dist/SHA256SUMS
