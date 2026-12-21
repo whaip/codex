@@ -27,6 +27,8 @@ jobs:
     name: Linux x86_64 format, tests, release build
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    env:
+      RUST_MIN_STACK: 8388608
     defaults:
       run:
         working-directory: codex-rs
