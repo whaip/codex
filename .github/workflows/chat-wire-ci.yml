@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - feature/chat-completions
+    paths:
+      - "codex-rs/**"
+      - ".github/workflows/chat-wire-ci.yml"
   pull_request:
     branches:
       - main
