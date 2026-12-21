@@ -1,27 +1,55 @@
 name: chat-wire-release
 
 on:
-  workflow_run:
-    workflows:
-      - chat-wire-ci
-    types:
-      - completed
+  push:
     branches:
       - feature/chat-completions
 
 permissions:
   contents: write
-  actions: read
 
 concurrency:
   group: chat-wire-release
   cancel-in-progress: false
 
 jobs:
+  validate:
+    if: startsWith(github.event.head_commit.message, 'release:')
+    name: Validate before release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      RUST_MIN_STACK: 8388608
+    defaults:
+      run:
+        working-directory: codex-rs
+    steps:
+      - name: Checkout release candidate
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+
+      - name: Prepare build environment
+        uses: ./.github/actions/setup-ci
+
+      - name: Install pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@d124f86f28ff42855784ff3319f48ac182c248f8
+        with:
+          toolchain: 1.99.1
+          components: rustfmt
+
+      - name: Check formatting
+        run: cargo fmt -- --config imports_granularity=Item --check
+
+      - name: Run provider and API regression tests
+        run: cargo test --locked -p codex-model-provider-info -p codex-api
+
+      - name: Run Chat wire core regression tests
+        run: cargo test --locked -p codex-core client::wire::chat::tests
+
   build:
-    if: >-
-      ${{ github.event.workflow_run.conclusion == 'success' &&
-          startsWith(github.event.workflow_run.head_commit.message, 'release:') }}
+    if: startsWith(github.event.head_commit.message, 'release:')
+    needs: validate
     name: Build ${{ matrix.label }}
     strategy:
       fail-fast: false
@@ -39,10 +67,10 @@ jobs:
       run:
         working-directory: codex-rs
     steps:
-      - name: Checkout validated commit
+      - name: Checkout validated source
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Prepare build environment
@@ -84,9 +112,7 @@ jobs:
           retention-days: 7
 
   publish:
-    if: >-
-      ${{ github.event.workflow_run.conclusion == 'success' &&
-          startsWith(github.event.workflow_run.head_commit.message, 'release:') }}
+    if: startsWith(github.event.head_commit.message, 'release:')
     needs: build
     name: Publish GitHub preview release
     runs-on: ubuntu-24.04
@@ -108,7 +134,7 @@ jobs:
         uses: softprops/action-gh-release@da05d552573ad5aba039eaac05058a918a7bf631
         with:
           tag_name: codex-chat-wire-preview-v0.1.0
-          target_commitish: ${{ github.event.workflow_run.head_sha }}
+          target_commitish: ${{ github.sha }}
           name: Codex Chat Wire Preview v0.1.0
           prerelease: true
           draft: false
@@ -129,7 +155,7 @@ jobs:
             ### Important
             This is a preview, not a stable release. Image/audio input parity, Responses-only hosted tools, and complete cancellation semantics are not included yet. Validate against your provider before production use.
 
-            Built from commit `${{ github.event.workflow_run.head_sha }}`.
+            Built from commit `${{ github.sha }}`.
           files: |
             dist/codex-linux-x86_64.tar.gz
             dist/codex-windows-x86_64.zip
