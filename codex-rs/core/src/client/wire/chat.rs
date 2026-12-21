@@ -390,10 +390,15 @@ pub(crate) fn build_chat_messages(
                 call_id, output, ..
             } => {
                 flush_tool_calls!();
+                let text = output
+                    .text_content()
+                    .map(ToString::to_string)
+                    .or_else(|| output.body.to_text())
+                    .unwrap_or_default();
                 messages.push(json!({
                     "role": "tool",
                     "tool_call_id": call_id,
-                    "content": output,
+                    "content": text,
                 }));
             }
             _ => {}
