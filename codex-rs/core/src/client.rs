@@ -3115,14 +3115,17 @@ impl ModelClientSession {
         let wire_api = self.client.state.provider.info().wire_api;
         let fork_effort = sampling.reasoning_effort.clone();
         match wire_api {
-            WireApi::Chat => self.stream_chat_completions(
-                prompt,
-                fork_effort,
-                model_info,
-                session_telemetry,
-                responses_metadata,
-                inference_trace,
-            ).await,
+            WireApi::Chat => {
+                self.stream_chat_completions(
+                    prompt,
+                    fork_effort,
+                    model_info,
+                    session_telemetry,
+                    responses_metadata,
+                    inference_trace,
+                )
+                .await
+            }
             WireApi::Responses => {
                 if let Some(generation) = self.client.active_websocket_generation() {
                     if self.websocket_generation != generation {
