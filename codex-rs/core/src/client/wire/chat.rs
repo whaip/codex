@@ -420,3 +420,7 @@ pub(crate) fn map_chat_role(role: &str) -> &str {
         _ => "user",
     }
 }
+
+#[cfg(test)]
+#[path = "chat_tests.rs"]
+mod tests;
