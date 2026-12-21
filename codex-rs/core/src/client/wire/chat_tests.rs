@@ -9,7 +9,9 @@ fn text_message(role: &str, text: &str) -> ResponseItem {
         status: None,
         id: None,
         role: role.to_string(),
-        content: vec![ContentItem::InputText { text: text.to_string() }],
+        content: vec![ContentItem::InputText {
+            text: text.to_string(),
+        }],
         phase: None,
         internal_chat_message_metadata_passthrough: None,
     }

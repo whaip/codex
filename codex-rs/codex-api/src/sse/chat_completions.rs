@@ -137,13 +137,7 @@ pub fn spawn_chat_completions_stream(
         if let Some(model) = server_model {
             let _ = tx_event.send(Ok(ResponseEvent::ServerModel(model))).await;
         }
-        process_chat_sse(
-            stream_response.bytes,
-            tx_event,
-            idle_timeout,
-            telemetry,
-        )
-        .await;
+        process_chat_sse(stream_response.bytes, tx_event, idle_timeout, telemetry).await;
     });
 
     ResponseStream {
