@@ -52,7 +52,7 @@ jobs:
         run: cargo build --locked --release -p codex-cli --bin codex
 
       - name: Upload Linux release binary
-        uses: actions/upload-artifact@ea8d7c4a3b7b4e8b1f6a9c1f6a9c1f6a9c1f6a9c1
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: codex-linux-x86_64
           path: codex-rs/target/release/codex
