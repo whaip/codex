@@ -6,6 +6,13 @@ use tokio_util::io::ReaderStream;
 /// Drives `process_chat_sse` over an SSE body and collects every event until
 /// the channel closes.
 async fn run_chat_sse(body: String) -> Vec<Result<ResponseEvent, ApiError>> {
+    run_chat_sse_with_routes(body, BTreeMap::new()).await
+}
+
+async fn run_chat_sse_with_routes(
+    body: String,
+    routes: BTreeMap<String, (Option<String>, String)>,
+) -> Vec<Result<ResponseEvent, ApiError>> {
     let (tx, mut rx) = mpsc::channel::<Result<ResponseEvent, ApiError>>(64);
     let stream = ReaderStream::new(std::io::Cursor::new(body))
         .map_err(|err| TransportError::Network(err.to_string()));
@@ -14,6 +21,7 @@ async fn run_chat_sse(body: String) -> Vec<Result<ResponseEvent, ApiError>> {
         tx,
         std::time::Duration::from_secs(30),
         /*telemetry*/ None,
+        routes,
     ));
     let mut events = Vec::new();
     while let Some(ev) = rx.recv().await {
@@ -278,6 +286,7 @@ async fn emit_chat_completion_items_emits_tool_message_and_completed() {
         &tx,
         "done",
         &tool_calls,
+        &BTreeMap::new(),
         "resp_1".to_string(),
         None,
         /*length_truncated*/ false,
@@ -344,6 +353,7 @@ async fn emit_chat_completion_items_maps_length_finish_to_context_window_error()
         &tx,
         "partial text",
         &[],
+        &BTreeMap::new(),
         "resp_2".to_string(),
         None,
         /*length_truncated*/ true,
@@ -543,6 +553,7 @@ async fn chat_sse_byte_by_byte_rechunking_yields_identical_items() {
         tx,
         std::time::Duration::from_secs(30),
         /*telemetry*/ None,
+        BTreeMap::new(),
     ));
     let mut split_events = Vec::new();
     while let Some(ev) = rx.recv().await {
@@ -756,4 +767,60 @@ async fn chat_chunk_with_partial_usage_still_emits_choices() {
         "text delta from partial-usage chunk must survive: {events:?}"
     );
     assert!(saw_completed, "stream should complete: {events:?}");
+}
+
+#[tokio::test]
+async fn chat_sse_restores_only_advertised_routes_after_parallel_fragments() {
+    let routes = BTreeMap::from([
+        (
+            "mcp__hmr__knowledge_search".to_string(),
+            (Some("mcp__hmr".to_string()), "knowledge_search".to_string()),
+        ),
+        (
+            "mcp__winshun__get_settings".to_string(),
+            (Some("mcp__winshun".to_string()), "get_settings".to_string()),
+        ),
+    ]);
+    let mut body = chunk(
+        serde_json::json!({"tool_calls":[
+            {"index":0,"id":"a","function":{"name":"mcp__hmr__knowledge_", "arguments":"{"}},
+            {"index":1,"id":"b","function":{"name":"mcp__winshun__get_settings","arguments":"{}"}}
+        ]}),
+        None,
+    );
+    body.push_str(&chunk(
+        serde_json::json!({"tool_calls":[
+            {"index":0,"function":{"name":"search","arguments":"}"}},
+            {"index":2,"id":"c","function":{"name":"mcp__unknown__tool","arguments":"{}"}}
+        ]}),
+        Some("tool_calls"),
+    ));
+    body.push_str("data: [DONE]\n\n");
+    let events = run_chat_sse_with_routes(body, routes).await;
+    let calls: Vec<_> = events
+        .iter()
+        .filter_map(|event| match event.as_ref().unwrap() {
+            ResponseEvent::OutputItemDone(ResponseItem::FunctionCall {
+                namespace,
+                name,
+                call_id,
+                arguments,
+                ..
+            }) => Some((
+                namespace.as_deref(),
+                name.as_str(),
+                call_id.as_str(),
+                arguments.as_str(),
+            )),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        calls,
+        vec![
+            (Some("mcp__hmr"), "knowledge_search", "a", "{}"),
+            (Some("mcp__winshun"), "get_settings", "b", "{}"),
+            (None, "mcp__unknown__tool", "c", "{}"),
+        ]
+    );
 }

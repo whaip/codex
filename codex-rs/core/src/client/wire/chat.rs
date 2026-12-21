@@ -16,6 +16,7 @@ use codex_protocol::openai_models::ReasoningEffort as ReasoningEffortConfig;
 use codex_response_debug_context::extract_response_debug_context;
 use codex_response_debug_context::extract_response_debug_context_from_api_error;
 use codex_rollout_trace::InferenceTraceContext;
+use codex_tools::ChatTools;
 use codex_tools::create_tools_json_for_chat_completions;
 use serde_json::json;
 use std::sync::Arc;
@@ -83,7 +84,11 @@ impl ModelClientSession {
                     /*use_responses_lite*/ false,
                 )
                 .await;
+            let mut tools = create_tools_json_for_chat_completions(&prompt.tools);
+            let request =
+                self.build_chat_request(prompt.as_ref(), model_info, effort.clone(), &mut tools)?;
             let mut options = ApiChatCompletionsOptions {
+                tool_routes: tools.routes,
                 session_id: responses_options.session_id,
                 thread_id: responses_options.thread_id,
                 session_source: responses_options.session_source,
@@ -91,7 +96,6 @@ impl ModelClientSession {
                 compression: responses_options.compression,
             };
 
-            let request = self.build_chat_request(prompt.as_ref(), model_info, effort.clone())?;
             let client = ApiChatCompletionsClient::new(
                 transport,
                 client_setup.api_provider,
@@ -188,11 +192,12 @@ impl ModelClientSession {
         prompt: &Prompt,
         model_info: &ModelInfo,
         effort: Option<ReasoningEffortConfig>,
+        tools: &mut ChatTools,
     ) -> Result<serde_json::Value> {
         let instructions = &prompt.base_instructions.text;
         let input = prompt.get_formatted_input_for_request(model_info);
-        let messages = build_chat_messages(instructions, input);
-        let tools = create_tools_json_for_chat_completions(&prompt.tools)?;
+        let messages = build_chat_messages(instructions, input, tools);
+        let tools = std::mem::take(&mut tools.definitions);
 
         let mut request = json!({
             "model": model_info.slug.clone(),
@@ -249,6 +254,7 @@ impl ModelClientSession {
 pub(crate) fn build_chat_messages(
     instructions: &str,
     input: Vec<ResponseItem>,
+    tools: &ChatTools,
 ) -> Vec<serde_json::Value> {
     let mut messages = Vec::new();
     let mut pending_tool_calls: Vec<serde_json::Value> = Vec::new();
@@ -327,12 +333,14 @@ pub(crate) fn build_chat_messages(
                 }
             }
             ResponseItem::FunctionCall {
+                namespace,
                 name,
                 arguments,
                 call_id,
                 ..
             }
             | ResponseItem::CustomToolCall {
+                namespace,
                 name,
                 input: arguments,
                 call_id,
@@ -342,7 +350,7 @@ pub(crate) fn build_chat_messages(
                     "id": call_id,
                     "type": "function",
                     "function": {
-                        "name": name,
+                        "name": tools.wire_name(namespace.as_deref(), &name),
                         "arguments": arguments,
                     }
                 }));

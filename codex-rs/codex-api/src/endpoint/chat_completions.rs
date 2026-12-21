@@ -18,6 +18,7 @@ use http::HeaderMap;
 use http::HeaderValue;
 use http::Method;
 use serde_json::Value;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 /// Client for the OpenAI `/v1/chat/completions` wire protocol.
@@ -32,6 +33,7 @@ pub struct ChatCompletionsClient<T: HttpTransport> {
 
 #[derive(Default)]
 pub struct ChatCompletionsOptions {
+    pub tool_routes: BTreeMap<String, (Option<String>, String)>,
     pub session_id: Option<String>,
     pub thread_id: Option<String>,
     pub session_source: Option<SessionSource>,
@@ -68,6 +70,7 @@ impl<T: HttpTransport> ChatCompletionsClient<T> {
         options: ChatCompletionsOptions,
     ) -> Result<ResponseStream, ApiError> {
         let ChatCompletionsOptions {
+            tool_routes,
             session_id,
             thread_id,
             session_source,
@@ -104,6 +107,7 @@ impl<T: HttpTransport> ChatCompletionsClient<T> {
             stream_response,
             self.session.provider().stream_idle_timeout,
             self.sse_telemetry.clone(),
+            tool_routes,
         ))
     }
 }

@@ -11,6 +11,7 @@ use codex_protocol::protocol::TokenUsage;
 use eventsource_stream::Eventsource;
 use futures::StreamExt;
 use serde::Deserialize;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::mpsc;
@@ -120,6 +121,7 @@ pub fn spawn_chat_completions_stream(
     stream_response: StreamResponse,
     idle_timeout: Duration,
     telemetry: Option<Arc<dyn SseTelemetry>>,
+    tool_routes: BTreeMap<String, (Option<String>, String)>,
 ) -> ResponseStream {
     let server_model = stream_response
         .headers
@@ -137,7 +139,14 @@ pub fn spawn_chat_completions_stream(
         if let Some(model) = server_model {
             let _ = tx_event.send(Ok(ResponseEvent::ServerModel(model))).await;
         }
-        process_chat_sse(stream_response.bytes, tx_event, idle_timeout, telemetry).await;
+        process_chat_sse(
+            stream_response.bytes,
+            tx_event,
+            idle_timeout,
+            telemetry,
+            tool_routes,
+        )
+        .await;
     });
 
     ResponseStream {
@@ -153,6 +162,7 @@ async fn process_chat_sse(
     tx_event: mpsc::Sender<Result<ResponseEvent, ApiError>>,
     idle_timeout: Duration,
     telemetry: Option<Arc<dyn SseTelemetry>>,
+    tool_routes: BTreeMap<String, (Option<String>, String)>,
 ) {
     let mut stream = stream.eventsource();
     let mut created_emitted = false;
@@ -207,6 +217,7 @@ async fn process_chat_sse(
                 &tx_event,
                 &assistant_text,
                 &tool_calls,
+                &tool_routes,
                 response_id.unwrap_or_default(),
                 usage,
                 length_truncated,
@@ -399,6 +410,7 @@ async fn emit_chat_completion_items(
     tx_event: &mpsc::Sender<Result<ResponseEvent, ApiError>>,
     assistant_text: &str,
     tool_calls: &[AggregatedToolCall],
+    tool_routes: &BTreeMap<String, (Option<String>, String)>,
     response_id: String,
     usage: Option<TokenUsage>,
     length_truncated: bool,
@@ -419,12 +431,18 @@ async fn emit_chat_completion_items(
             .id
             .clone()
             .unwrap_or_else(|| format!("chat_tool_call_{index}"));
+        // Resolve only names advertised on this request, after all name and
+        // argument fragments have been collected. Never parse arbitrary "__".
+        let (namespace, name) = tool_routes
+            .get(&call.name)
+            .cloned()
+            .unwrap_or_else(|| (None, call.name.clone()));
         let item = ResponseItem::FunctionCall {
             encrypted_content: None,
             status: None,
             id: None,
-            name: call.name.clone(),
-            namespace: None,
+            name,
+            namespace,
             arguments: call.arguments.clone(),
             encrypted_function_args: None,
             call_id,

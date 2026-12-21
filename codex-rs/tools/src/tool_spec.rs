@@ -13,6 +13,7 @@ use codex_protocol::config_types::WebSearchUserLocationType;
 use serde::Serialize;
 use serde_json::Value;
 use serde_json::value::RawValue;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use tracing::debug;
 use tracing::warn;
@@ -141,27 +142,69 @@ pub fn create_tools_json_for_responses_lite<'a>(
     Ok(tools_json)
 }
 
-/// Convert Codex tool specifications to the OpenAI Chat Completions function-tool schema.
-pub fn create_tools_json_for_chat_completions(
-    tools: &[ToolSpec],
-) -> Result<Vec<Value>, serde_json::Error> {
-    let mut output = Vec::new();
+/// Only definitions go on the wire. Routes belong to this request, including
+/// when several providers or turns run concurrently.
+#[derive(Default)]
+pub struct ChatTools {
+    pub definitions: Vec<Value>,
+    pub routes: BTreeMap<String, (Option<String>, String)>,
+}
+
+impl ChatTools {
+    fn register(&mut self, namespace: Option<&str>, name: &str) -> String {
+        let namespace = namespace.filter(|ns| *ns != DEFAULT_FUNCTION_NAMESPACE);
+        let identity = (namespace.map(str::to_owned), name.to_owned());
+        let mut wire = self.wire_name(namespace, name);
+        // Even two distinct pairs can flatten to the same string when
+        // components contain "__". Never overwrite an earlier route.
+        let mut suffix = self.routes.len();
+        while self
+            .routes
+            .get(&wire)
+            .is_some_and(|prior| prior != &identity)
+        {
+            wire = format!("codex_chat_tool_{suffix}");
+            suffix += 1;
+        }
+        self.routes.insert(wire.clone(), identity);
+        wire
+    }
+
+    pub fn wire_name(&self, namespace: Option<&str>, name: &str) -> String {
+        let namespace = namespace.filter(|ns| *ns != DEFAULT_FUNCTION_NAMESPACE);
+        let flat = match namespace {
+            Some(ns) => format!("{ns}__{name}"),
+            None => name.to_owned(),
+        };
+        if self
+            .routes
+            .get(&flat)
+            .is_some_and(|(ns, local)| ns.as_deref() != namespace || local != name)
+            && let Some((wire, _)) = self
+                .routes
+                .iter()
+                .find(|(_, (ns, local))| ns.as_deref() == namespace && local == name)
+        {
+            return wire.clone();
+        }
+        flat
+    }
+}
+
+pub fn create_tools_json_for_chat_completions(tools: &[ToolSpec]) -> ChatTools {
+    let mut output = ChatTools::default();
     for tool in tools {
         match tool {
             ToolSpec::Function(function) => {
-                output.push(chat_function_tool(&function.name, function));
+                let wire = output.register(None, &function.name);
+                output.definitions.push(chat_function_tool(&wire, function));
             }
             ToolSpec::Namespace(namespace) => {
-                let qualified = namespace.name != DEFAULT_FUNCTION_NAMESPACE;
                 for nested in &namespace.tools {
                     match nested {
                         ResponsesApiNamespaceTool::Function(function) => {
-                            let name = if qualified {
-                                format!("{}__{}", namespace.name, function.name)
-                            } else {
-                                function.name.clone()
-                            };
-                            output.push(chat_function_tool(&name, function));
+                            let wire = output.register(Some(&namespace.name), &function.name);
+                            output.definitions.push(chat_function_tool(&wire, function));
                         }
                         ResponsesApiNamespaceTool::Custom(freeform) => {
                             warn!(
@@ -183,7 +226,7 @@ pub fn create_tools_json_for_chat_completions(
             }
         }
     }
-    Ok(output)
+    output
 }
 
 fn chat_function_tool(name: &str, function: &ResponsesApiTool) -> Value {
