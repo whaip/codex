@@ -2,7 +2,7 @@ name: HMR Windows Preview
 on:
   push:
     branches: [feature/chat-completions]
-    paths: ['.github/workflows/hmr-preview.yml']
+    paths: ['.github/workflows/hmr-preview.yml', 'codex-rs/hooks/**']
 permissions:
   contents: read
 jobs:
@@ -60,6 +60,7 @@ jobs:
         run: |
           & (Join-Path $env:CARGO_TARGET_DIR "preview/codex.exe") --version
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-FileHash (Join-Path $env:CARGO_TARGET_DIR "preview/codex.exe")
 
       - name: Upload Windows CLI
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
