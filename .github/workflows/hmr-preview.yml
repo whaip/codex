@@ -1,0 +1,107 @@
+name: HMR Windows Preview
+on:
+  push:
+    branches: ['preview/hmr-*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows-preview:
+    name: Windows x86_64 fast preview
+    runs-on: windows-2025
+    timeout-minutes: 120
+    env:
+      CARGO_INCREMENTAL: 1
+    defaults:
+      run:
+        working-directory: codex-rs
+    steps:
+      - name: Checkout preview source
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Test HMR and check upstream contracts
+        working-directory: integrations/hmr
+        shell: pwsh
+        run: |
+          python -m pip install tomlkit==0.15.3
+          python -m unittest -v
+          if ($LASTEXITCODE) { exit 1 }
+          $event = Get-Content -Raw ../../codex-rs/hooks/src/events/user_prompt_submit.rs
+          if (!$event.Contains('UserPromptSubmit') -or !$event.Contains('additional_context')) { throw 'Hook contract changed' }
+
+      - name: Prepare build environment
+        uses: ./.github/actions/setup-ci
+
+      - name: Install pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@d124f86f28ff42855784ff3319f48ac182c248f8
+        with:
+          toolchain: 1.99.1
+
+      # Keep the registry and git source cache independent of compiled artifacts.
+      - name: Cache Cargo dependencies
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: cargo-sources-windows-x64-v1-${{ hashFiles('codex-rs/Cargo.lock') }}
+          restore-keys: |
+            cargo-sources-windows-x64-v1-
+
+      # Each commit gets a fresh cache key. Restore the latest compatible
+      # build, including incremental state, and let Cargo validate fingerprints.
+      - name: Cache Preview build
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ${{ env.CARGO_TARGET_DIR }}/preview
+          key: codex-win-x64-preview-v1-rust-1.99.1-${{ hashFiles('codex-rs/Cargo.lock', 'codex-rs/Cargo.toml', 'codex-rs/.cargo/config.toml', '.github/actions/setup-ci/action.yml') }}-${{ github.sha }}
+          restore-keys: |
+            codex-win-x64-preview-v1-rust-1.99.1-${{ hashFiles('codex-rs/Cargo.lock', 'codex-rs/Cargo.toml', 'codex-rs/.cargo/config.toml', '.github/actions/setup-ci/action.yml') }}-
+
+      - name: Build Codex CLI
+        run: cargo build --locked --profile preview -p codex-cli --bin codex --timings
+
+      - name: Smoke test Windows CLI
+        shell: pwsh
+        run: |
+          & (Join-Path $env:CARGO_TARGET_DIR "preview/codex.exe") --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-FileHash (Join-Path $env:CARGO_TARGET_DIR "preview/codex.exe")
+
+      - name: Upload Windows CLI
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: codex-windows-x86_64-preview
+          path: ${{ env.CARGO_TARGET_DIR }}/preview/codex.exe
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    needs: windows-preview
+    if: startsWith(github.ref, 'refs/heads/preview/hmr-')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: codex-windows-x86_64-preview
+          path: dist
+      - name: Package and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          cp integrations/hmr/*.{cmd,ps1,py,md} dist/
+          cd dist
+          zip -q HMR-Hook.zip *.cmd *.ps1 *.py *.md
+          zip -q Codex-Chat-HMR-Windows-x64.zip *.cmd *.ps1 *.py *.md codex.exe
+          sha256sum *.zip codex.exe > SHA256SUMS
+          gh release create "codex-chat-hmr-${GITHUB_SHA:0:8}" --prerelease --target "$GITHUB_SHA" --title "Codex Chat + HMR Windows Preview ${GITHUB_SHA:0:8}" --notes-file README.md *.zip SHA256SUMS

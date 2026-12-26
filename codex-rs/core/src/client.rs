@@ -33,6 +33,9 @@ use std::sync::OnceLock;
 
 mod http_transport;
 mod response_delivery;
+mod wire;
+
+const CHAT_COMPLETIONS_ENDPOINT: &str = "/chat/completions";
 #[path = "client_tool_metadata.rs"]
 mod tool_metadata;
 
@@ -3110,7 +3113,19 @@ impl ModelClientSession {
         inference_trace: &InferenceTraceContext,
     ) -> Result<OpenedModelResponse> {
         let wire_api = self.client.state.provider.info().wire_api;
+        let fork_effort = sampling.reasoning_effort.clone();
         match wire_api {
+            WireApi::Chat => {
+                self.stream_chat_completions(
+                    prompt,
+                    fork_effort,
+                    model_info,
+                    session_telemetry,
+                    responses_metadata,
+                    inference_trace,
+                )
+                .await
+            }
             WireApi::Responses => {
                 if let Some(generation) = self.client.active_websocket_generation() {
                     if self.websocket_generation != generation {

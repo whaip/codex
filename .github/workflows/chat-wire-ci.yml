@@ -1,0 +1,148 @@
+name: chat-wire-ci
+
+on:
+  push:
+    branches:
+      - feature/chat-completions
+    paths:
+      - "codex-rs/**"
+      - ".github/workflows/chat-wire-ci.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "codex-rs/**"
+      - ".github/workflows/chat-wire-ci.yml"
+  workflow_dispatch:
+    inputs:
+      build_linux_release:
+        description: Also build an optimized Linux release binary
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chat-wire-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux-build-test:
+    name: Linux x86_64 format and regression tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      RUST_MIN_STACK: 8388608
+      CARGO_BUILD_JOBS: 2
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_RELEASE_DEBUG: 0
+    defaults:
+      run:
+        working-directory: codex-rs
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+
+      - name: Prepare build environment
+        uses: ./.github/actions/setup-ci
+
+      - name: Install pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@d124f86f28ff42855784ff3319f48ac182c248f8
+        with:
+          toolchain: 1.99.1
+          components: rustfmt
+
+      - name: Check formatting
+        run: cargo fmt -- --config imports_granularity=Item --check
+
+      - name: Test Chat wire dependencies
+        run: |
+          cargo test --locked -p codex-model-provider-info -p codex-api
+          cargo test --locked -p codex-core client::wire::chat::tests
+
+      - name: Build Codex CLI release binary
+        if: github.event_name == 'workflow_dispatch' && inputs.build_linux_release || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release:')
+        run: cargo build --locked --release -p codex-cli --bin codex
+
+      - name: Upload Linux release binary
+        if: github.event_name == 'workflow_dispatch' && inputs.build_linux_release || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release:')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: codex-linux-x86_64
+          path: ${{ env.CARGO_TARGET_DIR }}/release/codex
+          if-no-files-found: error
+
+  windows-preview:
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push' && !startsWith(github.event.head_commit.message, 'release:')
+    name: Windows x86_64 fast preview
+    runs-on: windows-2025
+    timeout-minutes: 120
+    env:
+      CARGO_INCREMENTAL: 1
+    defaults:
+      run:
+        working-directory: codex-rs
+    steps:
+      - name: Checkout preview source
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Prepare build environment
+        uses: ./.github/actions/setup-ci
+
+      - name: Install pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@d124f86f28ff42855784ff3319f48ac182c248f8
+        with:
+          toolchain: 1.99.1
+
+      # Keep the registry and git source cache independent of compiled artifacts.
+      - name: Cache Cargo dependencies
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: cargo-sources-windows-x64-v1-${{ hashFiles('codex-rs/Cargo.lock') }}
+          restore-keys: |
+            cargo-sources-windows-x64-v1-
+
+      # Each commit gets a fresh cache key. Restore the latest compatible
+      # build, including incremental state, and let Cargo validate fingerprints.
+      - name: Cache Preview build
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ${{ env.CARGO_TARGET_DIR }}/preview
+          key: codex-win-x64-preview-v1-rust-1.99.1-${{ hashFiles('codex-rs/Cargo.lock', 'codex-rs/Cargo.toml', 'codex-rs/.cargo/config.toml', '.github/actions/setup-ci/action.yml') }}-${{ github.sha }}
+          restore-keys: |
+            codex-win-x64-preview-v1-rust-1.99.1-${{ hashFiles('codex-rs/Cargo.lock', 'codex-rs/Cargo.toml', 'codex-rs/.cargo/config.toml', '.github/actions/setup-ci/action.yml') }}-
+
+      - name: Build Codex CLI
+        run: cargo build --locked --profile preview -p codex-cli --bin codex --timings
+
+      - name: Smoke test Windows CLI
+        shell: pwsh
+        run: |
+          & (Join-Path $env:CARGO_TARGET_DIR "preview/codex.exe") --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Verify native HMR hook event and response contract
+        shell: pwsh
+        run: |
+          $source = Get-Content -Raw hooks/src/events/user_prompt_submit.rs
+          if (!$source.Contains("UserPromptSubmit") -or !$source.Contains("additional_context")) {
+            throw "Review upstream UserPromptSubmit compatibility before releasing HMR"
+          }
+
+      - name: Upload Windows CLI
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: codex-windows-x86_64-preview
+          path: ${{ env.CARGO_TARGET_DIR }}/preview/codex.exe
+          if-no-files-found: error
+          retention-days: 14

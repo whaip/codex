@@ -2,6 +2,7 @@ use crate::FreeformTool;
 use crate::JsonSchema;
 use crate::LoadableToolSpec;
 use crate::ResponsesApiNamespace;
+use crate::ResponsesApiNamespaceTool;
 use crate::ResponsesApiTool;
 use crate::default_namespace_description;
 use codex_protocol::DEFAULT_FUNCTION_NAMESPACE;
@@ -12,7 +13,10 @@ use codex_protocol::config_types::WebSearchUserLocationType;
 use serde::Serialize;
 use serde_json::Value;
 use serde_json::value::RawValue;
+use std::collections::BTreeMap;
 use std::sync::Arc;
+use tracing::debug;
+use tracing::warn;
 
 /// When serialized as JSON, this produces a valid "Tool" in the OpenAI
 /// Responses API.
@@ -136,6 +140,105 @@ pub fn create_tools_json_for_responses_lite<'a>(
     }
 
     Ok(tools_json)
+}
+
+/// Only definitions go on the wire. Routes belong to this request, including
+/// when several providers or turns run concurrently.
+#[derive(Default)]
+pub struct ChatTools {
+    pub definitions: Vec<Value>,
+    pub routes: BTreeMap<String, (Option<String>, String)>,
+}
+
+impl ChatTools {
+    fn register(&mut self, namespace: Option<&str>, name: &str) -> String {
+        let namespace = namespace.filter(|ns| *ns != DEFAULT_FUNCTION_NAMESPACE);
+        let identity = (namespace.map(str::to_owned), name.to_owned());
+        let mut wire = self.wire_name(namespace, name);
+        // Even two distinct pairs can flatten to the same string when
+        // components contain "__". Never overwrite an earlier route.
+        let mut suffix = self.routes.len();
+        while self
+            .routes
+            .get(&wire)
+            .is_some_and(|prior| prior != &identity)
+        {
+            wire = format!("codex_chat_tool_{suffix}");
+            suffix += 1;
+        }
+        self.routes.insert(wire.clone(), identity);
+        wire
+    }
+
+    pub fn wire_name(&self, namespace: Option<&str>, name: &str) -> String {
+        let namespace = namespace.filter(|ns| *ns != DEFAULT_FUNCTION_NAMESPACE);
+        let flat = match namespace {
+            Some(ns) => format!("{ns}__{name}"),
+            None => name.to_owned(),
+        };
+        if self
+            .routes
+            .get(&flat)
+            .is_some_and(|(ns, local)| ns.as_deref() != namespace || local != name)
+            && let Some((wire, _)) = self
+                .routes
+                .iter()
+                .find(|(_, (ns, local))| ns.as_deref() == namespace && local == name)
+        {
+            return wire.clone();
+        }
+        flat
+    }
+}
+
+pub fn create_tools_json_for_chat_completions(tools: &[ToolSpec]) -> ChatTools {
+    let mut output = ChatTools::default();
+    for tool in tools {
+        match tool {
+            ToolSpec::Function(function) => {
+                let wire = output.register(None, &function.name);
+                output.definitions.push(chat_function_tool(&wire, function));
+            }
+            ToolSpec::Namespace(namespace) => {
+                for nested in &namespace.tools {
+                    match nested {
+                        ResponsesApiNamespaceTool::Function(function) => {
+                            let wire = output.register(Some(&namespace.name), &function.name);
+                            output.definitions.push(chat_function_tool(&wire, function));
+                        }
+                        ResponsesApiNamespaceTool::Custom(freeform) => {
+                            warn!(
+                                "Chat Completions cannot expose freeform tool '{}'; omitting it",
+                                freeform.name
+                            );
+                        }
+                    }
+                }
+            }
+            ToolSpec::Freeform(freeform) => {
+                warn!(
+                    "Chat Completions cannot expose freeform tool '{}'; omitting it",
+                    freeform.name
+                );
+            }
+            ToolSpec::ToolSearch { .. } | ToolSpec::WebSearch { .. } => {
+                debug!("Responses-only tool omitted from Chat Completions tool list");
+            }
+        }
+    }
+    output
+}
+
+fn chat_function_tool(name: &str, function: &ResponsesApiTool) -> Value {
+    serde_json::json!({
+        "type": "function",
+        "function": {
+            "name": name,
+            "description": function.description,
+            "parameters": function.parameters,
+            "strict": function.strict,
+        }
+    })
 }
 
 /// Returns raw JSON that can be embedded directly in a Responses API request.
