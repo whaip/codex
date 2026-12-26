@@ -61,6 +61,7 @@ jobs:
           key: codex-win-x64-preview-v1-rust-1.99.1-${{ hashFiles('codex-rs/Cargo.lock', 'codex-rs/Cargo.toml', 'codex-rs/.cargo/config.toml', '.github/actions/setup-ci/action.yml') }}-${{ github.sha }}
           restore-keys: |
             codex-win-x64-preview-v1-rust-1.99.1-${{ hashFiles('codex-rs/Cargo.lock', 'codex-rs/Cargo.toml', 'codex-rs/.cargo/config.toml', '.github/actions/setup-ci/action.yml') }}-
+            codex-win-x64-preview-v1-rust-1.99.1-
 
       - name: Build Codex CLI
         run: cargo build --locked --profile preview -p codex-cli --bin codex --timings

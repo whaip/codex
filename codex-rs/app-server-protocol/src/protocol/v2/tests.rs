@@ -4884,6 +4884,7 @@ fn plugin_share_list_response_serializes_share_items() {
                     ),
                     version: None,
                     local_version: None,
+                    installed_path: None,
                     name: "gmail".to_string(),
                     share_context: None,
                     source: PluginSource::Remote,
@@ -4911,6 +4912,7 @@ fn plugin_share_list_response_serializes_share_items() {
                     "remotePluginId": "plugins~Plugin_00000000000000000000000000000000",
                     "version": null,
                     "localVersion": null,
+                    "installedPath": null,
                     "name": "gmail",
                     "shareContext": null,
                     "source": { "type": "remote" },
@@ -4950,6 +4952,7 @@ fn plugin_summary_defaults_missing_availability_to_available() {
     assert_eq!(summary.availability, PluginAvailability::Available);
     assert_eq!(summary.installed_at, None);
     assert_eq!(summary.local_version, None);
+    assert_eq!(summary.installed_path, None);
     assert_eq!(summary.share_context, None);
     assert_eq!(summary.must_show_installation_interstitial, None);
     assert_eq!(summary.disabled_reason, None);
@@ -4957,16 +4960,17 @@ fn plugin_summary_defaults_missing_availability_to_available() {
 }
 
 #[test]
-fn plugin_summary_round_trips_plan_eligibility_metadata() {
+fn plugin_summary_round_trips_server_paths_and_plan_eligibility_metadata() {
     let value = json!({
         "id": "gmail@openai-curated-remote",
         "remotePluginId": "plugins~Plugin_00000000000000000000000000000000",
         "version": null,
-        "localVersion": null,
+        "localVersion": "1.0.0",
+        "installedPath": r"C:\plugins\gmail\1.0.0",
         "name": "gmail",
         "shareContext": null,
         "source": { "type": "remote" },
-        "installed": false,
+        "installed": true,
         "installedAt": null,
         "enabled": false,
         "installPolicy": "NOT_AVAILABLE",
@@ -5735,6 +5739,42 @@ fn thread_settings_update_params_preserve_explicit_null_service_tier() {
     let serialized_without_override =
         serde_json::to_value(&without_override).expect("params should serialize");
     assert_eq!(serialized_without_override.get("serviceTier"), None);
+}
+
+#[test]
+fn thread_start_disables_implicit_project_trust_only_when_requested() {
+    for input in [json!({}), json!({ "disableImplicitProjectTrust": false })] {
+        let params: ThreadStartParams = serde_json::from_value(input).unwrap();
+        assert_eq!(params, ThreadStartParams::default());
+        assert_eq!(
+            crate::experimental_api::ExperimentalApi::experimental_reason(&params),
+            None
+        );
+        assert!(
+            serde_json::to_value(params)
+                .unwrap()
+                .get("disableImplicitProjectTrust")
+                .is_none()
+        );
+    }
+
+    let params: ThreadStartParams = serde_json::from_value(json!({
+        "disableImplicitProjectTrust": true,
+        "sessionStartSource": "clear",
+    }))
+    .unwrap();
+    assert_eq!(
+        params,
+        ThreadStartParams {
+            disable_implicit_project_trust: true,
+            session_start_source: Some(ThreadStartSource::Clear),
+            ..Default::default()
+        }
+    );
+    assert_eq!(
+        crate::experimental_api::ExperimentalApi::experimental_reason(&params),
+        Some("thread/start.disableImplicitProjectTrust")
+    );
 }
 
 #[test]

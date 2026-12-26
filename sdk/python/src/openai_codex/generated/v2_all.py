@@ -3185,6 +3185,13 @@ class ModelAvailabilityNux(BaseModel):
     message: str
 
 
+class ModelListChangedNotification(BaseModel):
+    model_config = ConfigDict(
+        populate_by_name=True,
+    )
+    model_provider: Annotated[str, Field(alias="modelProvider")]
+
+
 class ModelListParams(BaseModel):
     model_config = ConfigDict(
         populate_by_name=True,
@@ -5176,6 +5183,23 @@ class McpServerEventStreamNotificationServerNotification(BaseModel):
     params: McpServerEventStreamNotification
 
 
+class ModelListChangedServerNotification(BaseModel):
+    model_config = ConfigDict(
+        populate_by_name=True,
+    )
+    emitted_at_ms: Annotated[
+        int | None,
+        Field(
+            alias="emittedAtMs",
+            description="Unix timestamp (in milliseconds) when app-server emitted this notification.",
+        ),
+    ] = None
+    method: Annotated[
+        Literal["model/list/changed"], Field(title="Model/list/changedNotificationMethod")
+    ]
+    params: ModelListChangedNotification
+
+
 class RemoteControlStatusChangedServerNotification(BaseModel):
     model_config = ConfigDict(
         populate_by_name=True,
@@ -6017,6 +6041,30 @@ class ThreadId(RootModel[str]):
     root: str
 
 
+class ThreadImageRef(BaseModel):
+    model_config = ConfigDict(
+        populate_by_name=True,
+    )
+    height: Annotated[int | None, Field(ge=0)] = None
+    index: Annotated[
+        int,
+        Field(
+            description="Position in the full user content array, or zero for a generated image.",
+            ge=0,
+        ),
+    ]
+    item_id: Annotated[str, Field(alias="itemId")]
+    source_key: Annotated[
+        str | None,
+        Field(
+            alias="sourceKey",
+            description="Client message ID and zero-based image attachment position, if available.",
+        ),
+    ] = None
+    turn_id: Annotated[str, Field(alias="turnId")]
+    width: Annotated[int | None, Field(ge=0)] = None
+
+
 class ThreadInjectItemsParams(BaseModel):
     model_config = ConfigDict(
         populate_by_name=True,
@@ -6816,6 +6864,13 @@ class ExistingCallThreadRealtimeStartTransport(BaseModel):
     type: Annotated[
         Literal["existingCall"], Field(title="ExistingCallThreadRealtimeStartTransportType")
     ]
+    use_voice_backend_observer: Annotated[
+        bool | None,
+        Field(
+            alias="useVoiceBackendObserver",
+            description="Use Voice Backend for the observer connection (requires realtime v3). Defaults to false.",
+        ),
+    ] = None
 
 
 class ThreadRealtimeStartTransport(
@@ -7325,6 +7380,8 @@ class SteerInlineImageThreadTurnMetadataRecord(BaseModel):
         ),
     ] = None
     content_index: Annotated[int, Field(alias="contentIndex", ge=0)]
+    detail: ImageDetail | None = None
+    image_ref: Annotated[ThreadImageRef | None, Field(alias="imageRef")] = None
     type: Annotated[
         Literal["steerInlineImage"], Field(title="SteerInlineImageThreadTurnMetadataRecordType")
     ]
@@ -7344,7 +7401,9 @@ class GeneratedImageThreadTurnMetadataRecord(BaseModel):
     )
     failure: ImageGenerationFailure | None = None
     file_id: Annotated[str | None, Field(alias="fileId")] = None
+    generation_id: Annotated[str | None, Field(alias="generationId")] = None
     has_panorama_prompt: Annotated[bool | None, Field(alias="hasPanoramaPrompt")] = None
+    image_ref: Annotated[ThreadImageRef | None, Field(alias="imageRef")] = None
     saved_path: Annotated[LegacyAppPathString | None, Field(alias="savedPath")] = None
     saved_path_uri: Annotated[EnvironmentPathUri | None, Field(alias="savedPathUri")] = None
     status: str
@@ -8190,6 +8249,9 @@ class BrowserUseRequirements(BaseModel):
     ] = None
     allow_history_access: Annotated[bool | None, Field(alias="allowHistoryAccess")] = None
     allow_webmcp: Annotated[bool | None, Field(alias="allowWebmcp")] = None
+    bypass_network_sandbox_policy: Annotated[
+        bool | None, Field(alias="bypassNetworkSandboxPolicy")
+    ] = None
     default_origin_policy: Annotated[
         BrowserUseOriginPolicy | None, Field(alias="defaultOriginPolicy")
     ] = None
@@ -13258,6 +13320,13 @@ class PluginSummary(BaseModel):
             description="Unix timestamp in seconds when the remote plugin was installed, when available.",
         ),
     ] = None
+    installed_path: Annotated[
+        LegacyAppPathString | None,
+        Field(
+            alias="installedPath",
+            description="Absolute path on the app-server host to the installed package, when resolved.",
+        ),
+    ] = None
     interface: PluginInterface | None = None
     keywords: list[str] | None = []
     local_version: Annotated[
@@ -15690,6 +15759,7 @@ class ServerNotification(
         | AccountGatewayOAuthChangedServerNotification
         | AccountRateLimitsUpdatedServerNotification
         | AppListUpdatedServerNotification
+        | ModelListChangedServerNotification
         | RemoteControlStatusChangedServerNotification
         | ExternalAgentConfigImportProgressServerNotification
         | ExternalAgentConfigImportCompletedServerNotification
@@ -15781,6 +15851,7 @@ class ServerNotification(
         | AccountGatewayOAuthChangedServerNotification
         | AccountRateLimitsUpdatedServerNotification
         | AppListUpdatedServerNotification
+        | ModelListChangedServerNotification
         | RemoteControlStatusChangedServerNotification
         | ExternalAgentConfigImportProgressServerNotification
         | ExternalAgentConfigImportCompletedServerNotification

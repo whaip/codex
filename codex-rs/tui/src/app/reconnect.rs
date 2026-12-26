@@ -91,7 +91,9 @@ pub(super) async fn reconnect(
         let attempt = async {
             tokio::time::sleep(Duration::from_secs(delay)).await;
             stage = "connecting to the server";
-            let client = target.connect_session(&config).await?;
+            let client = target
+                .connect_session(local_settings.prefer_search_mcp)
+                .await?;
             let mut session = AppServerSession::new(backend_id, client, mode)
                 .with_local_codex_home(&config.codex_home)
                 .with_remote_cwd_override(remote_cwd.clone())
@@ -534,6 +536,8 @@ impl App {
                 }
             }
         }
+        // Each pending write has a distinct channel lock from for_connection.
+        retained.extend(self.pending_toggles.values().map(|pending| &pending.sender));
         AppEventSender::migrate_views(&retained, receiver, &tx);
         *receiver = rx;
     }
@@ -639,7 +643,7 @@ impl App {
             connection.is_managed_daemon = connection.is_local_daemon && managed_daemon;
         }
         self.model_catalog = Arc::new(
-            ModelCatalog::new(bootstrap.available_models, bootstrap.catalog_provider)
+            ModelCatalog::from_catalogs(app_server.catalogs.clone())
                 .for_backend(app_server.backend_id(), &mut self.provider_writes)
                 .with_collaboration_modes(bootstrap.collaboration_modes),
         );
@@ -664,8 +668,6 @@ impl App {
         }
         self.thread_views.current_mut().startup_events.clear();
         self.reconnect.startup_cloud_losses.clear();
-        self.pending_plugin_enabled_writes.clear();
-        self.pending_hook_enabled_writes.clear();
         self.pending_startup_thread_start = matches!(
             self.reconnect.presentation,
             ReconnectPresentation::Startup(_)

@@ -92,3 +92,10 @@ Rust toolchain confirms compilation, formatting, and regression tests.
 ## HMR recall
 
 The Windows add-on in integrations/hmr uses the public UserPromptSubmit command hook and additionalContext. No core patches. Preserve the user hook directory across updates. Re-run the preview tests and verify hook trust and injection after upstream changes. Push a preview/hmr-* branch at the tested SHA to build and publish.
+
+## Preview upstream synchronization (2026-12-26)
+
+- Preview source merges upstream `2c3aa99b28a441c46d5ccff3deb0e794d7cef93b` with fork `963023e380043b326dfeece89c69bd042e05e71c` (177 upstream commits, 32 fork commits).
+- Local merge: no conflicts; HMR Python tests: 6 passed; merged configuration schema differs from upstream only by the Chat wire enum. Rust compilation and Windows runtime validation are separate release gates.
+- Retain the Windows preview profile and use a same-toolchain cache fallback when upstream changes Cargo.lock. Cargo validates dependency fingerprints; cache hits are not guaranteed.
+- Upstream MCP exposure/deferral changes require follow-up live Chat tool-routing verification; the existing Chat adapter omits Responses-only Tool Search.
