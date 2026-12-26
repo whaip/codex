@@ -131,6 +131,14 @@ jobs:
           & (Join-Path $env:CARGO_TARGET_DIR "preview/codex.exe") --version
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Verify native HMR hook event and response contract
+        shell: pwsh
+        run: |
+          $source = Get-Content -Raw hooks/src/events/user_prompt_submit.rs
+          if (!$source.Contains("UserPromptSubmit") -or !$source.Contains("additional_context")) {
+            throw "Review upstream UserPromptSubmit compatibility before releasing HMR"
+          }
+
       - name: Upload Windows CLI
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
