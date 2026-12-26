@@ -1,8 +1,8 @@
 name: HMR Windows Preview
 on:
   push:
-    branches: [feature/chat-completions]
-    paths: ['.github/workflows/hmr-preview.yml', 'codex-rs/hooks/**']
+    branches: ['preview/hmr-*']
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -21,6 +21,16 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+
+      - name: Test HMR and check upstream contracts
+        working-directory: integrations/hmr
+        shell: pwsh
+        run: |
+          python -m pip install tomlkit==0.15.3
+          python -m unittest -v
+          if ($LASTEXITCODE) { exit 1 }
+          $event = Get-Content -Raw ../../codex-rs/hooks/src/events/user_prompt_submit.rs
+          if (!$event.Contains('UserPromptSubmit') -or !$event.Contains('additional_context')) { throw 'Hook contract changed' }
 
       - name: Prepare build environment
         uses: ./.github/actions/setup-ci
@@ -69,3 +79,29 @@ jobs:
           path: ${{ env.CARGO_TARGET_DIR }}/preview/codex.exe
           if-no-files-found: error
           retention-days: 14
+
+  release:
+    needs: windows-preview
+    if: startsWith(github.ref, 'refs/heads/preview/hmr-')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: codex-windows-x86_64-preview
+          path: dist
+      - name: Package and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          cp integrations/hmr/*.{cmd,ps1,py,md} dist/
+          cd dist
+          zip -q HMR-Hook.zip *.cmd *.ps1 *.py *.md
+          zip -q Codex-Chat-HMR-Windows-x64.zip *.cmd *.ps1 *.py *.md codex.exe
+          sha256sum *.zip codex.exe > SHA256SUMS
+          gh release create "codex-chat-hmr-${GITHUB_SHA:0:8}" --prerelease --target "$GITHUB_SHA" --title "Codex Chat + HMR Windows Preview ${GITHUB_SHA:0:8}" --notes-file README.md *.zip SHA256SUMS

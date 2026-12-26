@@ -88,3 +88,7 @@ as a draft PR. The GitHub integration used for this change did not expose a
 Rust build/test runner, and no CI checks were reported for the PR at the time
 this file was written. Do not merge or publish binaries until CI or a local
 Rust toolchain confirms compilation, formatting, and regression tests.
+
+## HMR recall
+
+The Windows add-on in integrations/hmr uses the public UserPromptSubmit command hook and additionalContext. No core patches. Preserve the user hook directory across updates. Re-run the preview tests and verify hook trust and injection after upstream changes. Push a preview/hmr-* branch at the tested SHA to build and publish.
