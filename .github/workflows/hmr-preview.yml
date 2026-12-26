@@ -1,3 +1,4 @@
+# Windows Preview build explicitly retriggered after Actions availability check.
 name: HMR Windows Preview
 on:
   push:
