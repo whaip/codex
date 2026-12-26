@@ -55,3 +55,29 @@ class Tests(unittest.TestCase):
             stream.buffer.read.return_value = json.dumps(self.event).encode()
             recall.main()
             output.assert_called_once_with("{}")
+
+    def test_active_connector_https(self):
+        from unittest.mock import Mock
+        from uuid import uuid4
+        with tempfile.TemporaryDirectory() as temp, patch("recall.http.client.HTTPSConnection") as https, \
+                patch("recall.ssl.create_default_context"), patch("site.addsitedir"), \
+                patch.dict("sys.modules", {"win32crypt": Mock(CryptUnprotectData=lambda *args: (None, b"fixture"))}):
+            home = Path(temp)
+            root = home / "runtime/hmr"
+            for _ in range(2):
+                run = root / uuid4().hex
+                run.mkdir(parents=True)
+                (root / "active.json").write_text(json.dumps({"runtime": str(run)}))
+                (run / "key.dpapi").write_bytes(b"fixture")
+                space = str(uuid4())
+                (run / "connection.json").write_text(json.dumps(dict(server="https://example.invalid:9443", space=space)))
+                client = https.return_value
+                client.getresponse.return_value.status = 200
+                client.getresponse.return_value.read.return_value = b'{"matches":[]}'
+                recall.query(home, "NFS", recall.DEFAULTS)
+                method, path, body, headers = client.request.call_args.args
+                self.assertEqual((method, path), ("POST", "/api/v1/query"))
+                self.assertEqual(json.loads(body)["space_id"], space)
+                self.assertEqual(headers["X-API-Key"], b"fixture")
+                self.assertNotIn("fixture", body)
+            self.assertEqual(client.request.call_count, 2)
